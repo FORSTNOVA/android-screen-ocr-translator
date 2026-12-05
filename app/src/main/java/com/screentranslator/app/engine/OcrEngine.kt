@@ -4,14 +4,15 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
 import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -39,16 +40,38 @@ class MlKitOcrEngine : OcrEngine {
 
     override suspend fun recognize(bitmap: Bitmap, sourceLanguage: LanguageOption): List<OcrBlock> {
         val recognizer = getRecognizer(sourceLanguage.ocrScript)
-        val image = InputImage.fromBitmap(bitmap, 0)
-        val result = recognizer.process(image).await()
+        val scale = if (bitmap.width < 480 || bitmap.height < 180) {
+            (1600f / max(bitmap.width, bitmap.height)).coerceIn(1f, 2f)
+        } else 1f
+        val scaledBitmap = if (scale > 1f) {
+            Bitmap.createScaledBitmap(
+                bitmap, (bitmap.width * scale).roundToInt(), (bitmap.height * scale).roundToInt(), true
+            )
+        } else bitmap
+        val originalPerPixelX = bitmap.width.toFloat() / scaledBitmap.width
+        val originalPerPixelY = bitmap.height.toFloat() / scaledBitmap.height
+        val result = try {
+            // ML Kit 的任务可能比调用协程活得更久，等它读完再释放输入图。
+            withContext(NonCancellable) {
+                recognizer.process(InputImage.fromBitmap(scaledBitmap, 0)).await()
+            }
+        } finally {
+            if (scaledBitmap !== bitmap) scaledBitmap.recycle()
+        }
 
         val rawLines = result.textBlocks
             .flatMap { it.lines }
             .mapNotNull { line ->
-                val box = line.boundingBox ?: return@mapNotNull null
+                val detected = line.boundingBox ?: return@mapNotNull null
+                val box = Rect(
+                    (detected.left * originalPerPixelX).roundToInt(),
+                    (detected.top * originalPerPixelY).roundToInt(),
+                    (detected.right * originalPerPixelX).roundToInt(),
+                    (detected.bottom * originalPerPixelY).roundToInt()
+                )
                 val text = line.text.trim()
-                if (text.isBlank() || box.width() < 10 || box.height() < 10) return@mapNotNull null
-                LineItem(text = text, box = Rect(box))
+                if (text.isBlank() || box.width() < 6 || box.height() < 6) return@mapNotNull null
+                LineItem(text = text, box = box)
             }
 
         val mergedParagraphs = mergeLinesIntoParagraphs(rawLines, sourceLanguage.ocrScript)

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
@@ -96,6 +97,7 @@ fun MainScreen(
     onTargetLanguageChange: (LanguageOption) -> Unit,
     onSwapLanguages: () -> Unit,
     onCloudConfigChange: (CloudConfig) -> Unit,
+    onPickLocalModel: () -> Unit,
     onFetchModels: () -> Unit,
     onDownloadModels: () -> Unit,
     onToggleService: () -> Unit
@@ -221,6 +223,7 @@ fun MainScreen(
                 isFetchingModels = isFetchingModels,
                 fetchModelsMessage = fetchModelsMessage,
                 onCloudConfigChange = onCloudConfigChange,
+                onPickLocalModel = onPickLocalModel,
                 onFetchModels = onFetchModels
             )
 
@@ -541,6 +544,7 @@ private fun EngineConfigCard(
     isFetchingModels: Boolean,
     fetchModelsMessage: String?,
     onCloudConfigChange: (CloudConfig) -> Unit,
+    onPickLocalModel: () -> Unit,
     onFetchModels: () -> Unit
 ) {
     var modelDropdownExpanded by remember { mutableStateOf(false) }
@@ -572,11 +576,64 @@ private fun EngineConfigCard(
                     onClick = { onCloudConfigChange(cloudConfig.copy(mode = mode)) },
                     shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size)
                 ) {
+                    val label = when (mode) {
+                        EngineMode.OFFLINE_MLKIT -> "ML Kit"
+                        EngineMode.LOCAL_GGUF -> "本地大模型"
+                        EngineMode.CLOUD_VISION_LLM -> "云端大模型"
+                    }
                     Text(
-                        text = if (mode == EngineMode.OFFLINE_MLKIT) "纯离线 ML Kit" else "云端大模型识图",
-                        maxLines = 1
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+        }
+
+        AnimatedVisibility(visible = cloudConfig.mode == EngineMode.LOCAL_GGUF) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFF8FAFC),
+                    border = BorderStroke(1.dp, CardBorderColor),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "当前模型文件",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF64748B)
+                        )
+                        Text(
+                            text = cloudConfig.localModelName.ifBlank { "尚未选择 .gguf 模型文件" },
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = if (cloudConfig.localModelUri.isNotBlank()) Color(0xFF0F172A) else WarningAmber,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onPickLocalModel,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("选择手机中的 .gguf 模型文件")
+                }
+
+                Text(
+                    text = "端侧 llama.cpp 推理（搭配本地 OCR 精准回贴）。推荐 Q4_K_M 量化模型：Qwen3-0.6B / Qwen2.5-1.5B / HY-MT1.5-1.8B / Gemma-3-1B。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF64748B)
+                )
             }
         }
 
@@ -693,7 +750,8 @@ private fun GuideCard() {
                 color = Color(0xFF1E3A8A)
             )
             Text("• 单击悬浮球“译”：翻译全屏（支持段落合并），轻点空白处关闭。", style = MaterialTheme.typography.bodySmall, color = Color(0xFF1E40AF))
-            Text("• 长按悬浮球“译”：拖动框选局部区域翻译（适合字幕、漫画、游戏）。", style = MaterialTheme.typography.bodySmall, color = Color(0xFF1E40AF))
+            Text("• 长按悬浮球“译”：可拖出多个选框并调整大小，点“确认翻译”后执行。", style = MaterialTheme.typography.bodySmall, color = Color(0xFF1E40AF))
+            Text("• 下拉通知栏：可直接点击“源/译”按钮快速切换翻译语言。", style = MaterialTheme.typography.bodySmall, color = Color(0xFF1E40AF))
             Text("• 云端模式若遇仅支持纯文本的模型，会自动回退为本地 OCR + 云端翻译。", style = MaterialTheme.typography.bodySmall, color = Color(0xFF1E40AF))
         }
     }

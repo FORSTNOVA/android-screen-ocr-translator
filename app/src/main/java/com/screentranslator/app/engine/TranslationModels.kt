@@ -12,13 +12,14 @@ enum class OcrScript {
 
 enum class LanguageOption(
     val displayName: String,
+    val shortName: String,
     val mlKitTranslateCode: String,
     val ocrScript: OcrScript
 ) {
-    ENGLISH("英语 (English)", TranslateLanguage.ENGLISH, OcrScript.LATIN),
-    JAPANESE("日语 (日本語)", TranslateLanguage.JAPANESE, OcrScript.JAPANESE),
-    KOREAN("韩语 (한국어)", TranslateLanguage.KOREAN, OcrScript.KOREAN),
-    CHINESE("简体中文", TranslateLanguage.CHINESE, OcrScript.CHINESE)
+    ENGLISH("英语 (English)", "英语", TranslateLanguage.ENGLISH, OcrScript.LATIN),
+    JAPANESE("日语 (日本語)", "日语", TranslateLanguage.JAPANESE, OcrScript.JAPANESE),
+    KOREAN("韩语 (한국어)", "韩语", TranslateLanguage.KOREAN, OcrScript.KOREAN),
+    CHINESE("简体中文", "简中", TranslateLanguage.CHINESE, OcrScript.CHINESE)
 }
 
 data class OcrBlock(

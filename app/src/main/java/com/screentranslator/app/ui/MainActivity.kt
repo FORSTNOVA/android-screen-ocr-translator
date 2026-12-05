@@ -8,6 +8,7 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -75,10 +76,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val localModelPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val displayName = resolveDisplayName(uri)
+            val updated = cloudConfig.copy(
+                localModelUri = uri.toString(),
+                localModelName = displayName
+            )
+            cloudConfig = updated
+            cloudConfigStore.save(updated)
+            syncConfigIfRunning()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         cloudConfigStore = CloudConfigStore(this)
         cloudConfig = cloudConfigStore.load()
+        val (savedSrc, savedTgt) = cloudConfigStore.loadLanguages()
+        sourceLanguage = savedSrc
+        targetLanguage = savedTgt
         refreshPermissions()
 
         setContent {
@@ -87,6 +109,9 @@ class MainActivity : ComponentActivity() {
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
                         refreshPermissions()
+                        val (src, tgt) = cloudConfigStore.loadLanguages()
+                        sourceLanguage = src
+                        targetLanguage = tgt
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
@@ -94,6 +119,9 @@ class MainActivity : ComponentActivity() {
             }
 
             val isRunning by FloatingTranslationService.isRunning.collectAsState()
+            val serviceLangPair by FloatingTranslationService.languageState.collectAsState()
+            val activeSource = if (isRunning) serviceLangPair.first else sourceLanguage
+            val activeTarget = if (isRunning) serviceLangPair.second else targetLanguage
             val scope = rememberCoroutineScope()
 
             MaterialTheme {
@@ -101,8 +129,8 @@ class MainActivity : ComponentActivity() {
                     hasOverlayPermission = hasOverlayPermission,
                     hasNotificationPermission = hasNotificationPermission,
                     isServiceRunning = isRunning,
-                    sourceLanguage = sourceLanguage,
-                    targetLanguage = targetLanguage,
+                    sourceLanguage = activeSource,
+                    targetLanguage = activeTarget,
                     cloudConfig = cloudConfig,
                     availableModels = availableModels,
                     isFetchingModels = isFetchingModels,
@@ -113,22 +141,28 @@ class MainActivity : ComponentActivity() {
                     onRequestNotificationPermission = { requestNotificationPermission() },
                     onSourceLanguageChange = { lang ->
                         sourceLanguage = lang
+                        cloudConfigStore.saveLanguages(sourceLanguage, targetLanguage)
                         syncLanguagesIfRunning()
                     },
                     onTargetLanguageChange = { lang ->
                         targetLanguage = lang
+                        cloudConfigStore.saveLanguages(sourceLanguage, targetLanguage)
                         syncLanguagesIfRunning()
                     },
                     onSwapLanguages = {
-                        val oldSource = sourceLanguage
-                        sourceLanguage = targetLanguage
+                        val oldSource = activeSource
+                        sourceLanguage = activeTarget
                         targetLanguage = oldSource
+                        cloudConfigStore.saveLanguages(sourceLanguage, targetLanguage)
                         syncLanguagesIfRunning()
                     },
                     onCloudConfigChange = { updated ->
                         cloudConfig = updated
                         cloudConfigStore.save(updated)
                         syncConfigIfRunning()
+                    },
+                    onPickLocalModel = {
+                        localModelPickerLauncher.launch(arrayOf("*/*"))
                     },
                     onFetchModels = {
                         scope.launch {
@@ -225,6 +259,19 @@ class MainActivity : ComponentActivity() {
             action = FloatingTranslationService.ACTION_UPDATE_CONFIG
         }
         startService(updateIntent)
+    }
+
+    private fun resolveDisplayName(uri: Uri): String {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) {
+                    val name = cursor.getString(idx)
+                    if (!name.isNullOrBlank()) return name
+                }
+            }
+        }
+        return uri.lastPathSegment ?: "local-model.gguf"
     }
 
     override fun onDestroy() {

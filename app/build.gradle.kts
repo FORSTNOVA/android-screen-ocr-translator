@@ -57,4 +57,7 @@ dependencies {
 
     // Google ML Kit: On-device Translation
     implementation(libs.mlkit.translate)
+
+    // Local GGUF LLM inference (llama.cpp Android AAR)
+    implementation(libs.llamacpp.kotlin)
 }
