@@ -174,6 +174,7 @@ class FloatingTranslationService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        floatingBallView?.onScreenSizeChanged()
         try {
             captureManager?.refreshScreenMetrics()
         } catch (failure: RuntimeException) {
@@ -227,6 +228,7 @@ class FloatingTranslationService : Service() {
             windowManager = windowManager,
             layoutParams = params,
             screenWidthProvider = { resources.displayMetrics.widthPixels },
+            screenHeightProvider = { resources.displayMetrics.heightPixels },
             onTap = { onFloatingBallTapped() },
             onLongPress = { onFloatingBallLongPressed() }
         )
